@@ -1,9 +1,18 @@
 <script setup lang="ts">
+import { ref, computed } from 'vue'
 import { useFluidStore } from '../store/fluid'
 import { PRESETS } from '../utils/sph-engine'
 import type { Preset } from '../types'
 
 const store = useFluidStore()
+
+const showSaveDialog = ref(false)
+const newPresetName = ref('')
+const newPresetDesc = ref('')
+const saveError = ref('')
+
+const builtinPresets = computed(() => PRESETS)
+const customPresets = computed(() => store.customPresets)
 
 function selectPreset(preset: Preset) {
   store.initSimulation(preset)
@@ -23,6 +32,42 @@ function reset() {
 
 function stepOnce() {
   store.stepOnce()
+}
+
+function openSaveDialog() {
+  newPresetName.value = ''
+  newPresetDesc.value = ''
+  saveError.value = ''
+  showSaveDialog.value = true
+}
+
+function closeSaveDialog() {
+  showSaveDialog.value = false
+}
+
+function confirmSavePreset() {
+  const name = newPresetName.value.trim()
+  if (!name) {
+    saveError.value = '请输入预设名称'
+    return
+  }
+  if (store.presetNameExists(name)) {
+    saveError.value = '该预设名称已存在，请使用其他名称'
+    return
+  }
+  const success = store.saveCustomPreset(newPresetName.value, newPresetDesc.value)
+  if (success) {
+    closeSaveDialog()
+  } else {
+    saveError.value = '保存失败，请重试'
+  }
+}
+
+function deletePreset(preset: Preset, e: Event) {
+  e.stopPropagation()
+  if (confirm(`确定要删除预设「${preset.label}」吗？`)) {
+    store.deleteCustomPreset(preset.name)
+  }
 }
 
 function onGravity(e: Event) {
@@ -46,21 +91,63 @@ function onDt(e: Event) {
   <div class="w-72 bg-gray-800 rounded-lg border border-gray-700 p-4 flex flex-col gap-4 overflow-auto h-full">
     <!-- Presets -->
     <div>
-      <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">预设场景</h3>
-      <div class="grid grid-cols-2 gap-2">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">预设场景</h3>
         <button
-          v-for="preset in PRESETS"
-          :key="preset.name"
-          @click="selectPreset(preset)"
-          class="text-xs px-2 py-2 rounded transition text-left"
-          :class="store.currentPreset.name === preset.name
-            ? 'bg-blue-600 text-white'
-            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
+          @click="openSaveDialog"
+          class="text-xs px-2 py-1 rounded bg-purple-600 hover:bg-purple-700 text-white transition"
+          title="保存当前参数为自定义预设"
         >
-          {{ preset.label }}
+          + 保存预设
         </button>
       </div>
-      <p class="text-xs text-gray-500 mt-1">{{ store.currentPreset.description }}</p>
+
+      <div v-if="builtinPresets.length > 0" class="mb-2">
+        <p class="text-[10px] text-gray-500 mb-1">内置预设</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="preset in builtinPresets"
+            :key="preset.name"
+            @click="selectPreset(preset)"
+            class="text-xs px-2 py-2 rounded transition text-left"
+            :class="store.currentPreset.name === preset.name
+              ? 'bg-blue-600 text-white'
+              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="customPresets.length > 0">
+        <p class="text-[10px] text-gray-500 mb-1">我的预设</p>
+        <div class="space-y-1">
+          <div
+            v-for="preset in customPresets"
+            :key="preset.name"
+            class="flex items-center gap-1"
+          >
+            <button
+              @click="selectPreset(preset)"
+              class="flex-1 text-xs px-2 py-2 rounded transition text-left"
+              :class="store.currentPreset.name === preset.name
+                ? 'bg-purple-600 text-white'
+                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
+            >
+              {{ preset.label }}
+            </button>
+            <button
+              @click="deletePreset(preset, $event)"
+              class="text-xs px-2 py-2 rounded bg-red-900 hover:bg-red-800 text-red-300 transition"
+              title="删除该预设"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-xs text-gray-500 mt-2">{{ store.currentPreset.description || (store.currentPreset.isCustom ? '自定义预设' : '') }}</p>
     </div>
 
     <!-- Controls -->
@@ -179,6 +266,67 @@ function onDt(e: Event) {
         <div class="bg-gray-900 rounded px-2 py-1.5">
           <span class="text-gray-500">最大速度</span>
           <p class="text-red-400 font-mono text-sm">{{ store.maxVelocity.toFixed(1) }}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Save Preset Modal -->
+    <div
+      v-if="showSaveDialog"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      @click.self="closeSaveDialog"
+    >
+      <div class="bg-gray-800 rounded-lg border border-gray-700 p-5 w-80 shadow-xl">
+        <h3 class="text-lg font-semibold text-white mb-4">保存自定义预设</h3>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">预设名称 <span class="text-red-400">*</span></label>
+            <input
+              v-model="newPresetName"
+              type="text"
+              placeholder="例如：低粘度高速流"
+              maxlength="20"
+              class="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded text-sm text-white placeholder-gray-600 focus:border-purple-500 focus:outline-none"
+              @keyup.enter="confirmSavePreset"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">描述（可选）</label>
+            <textarea
+              v-model="newPresetDesc"
+              placeholder="描述这个预设的特点..."
+              rows="3"
+              maxlength="100"
+              class="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded text-sm text-white placeholder-gray-600 focus:border-purple-500 focus:outline-none resize-none"
+            />
+          </div>
+
+          <div class="bg-gray-900 rounded p-3 text-xs text-gray-400 space-y-1">
+            <p class="font-semibold text-gray-300 mb-1">将保存以下参数：</p>
+            <p>重力: {{ store.params.gravity.toFixed(1) }} | 粘性: {{ store.params.viscosity.toFixed(1) }}</p>
+            <p>光滑半径: {{ store.params.smoothingRadius.toFixed(0) }} | 粒子数: {{ store.particleCount }}</p>
+            <p>时间步长: {{ store.params.dt.toFixed(4) }}</p>
+            <p>初始配置: {{ store.currentPreset.initialConfig }}</p>
+          </div>
+
+          <p v-if="saveError" class="text-xs text-red-400">{{ saveError }}</p>
+        </div>
+
+        <div class="flex gap-2 mt-5">
+          <button
+            @click="closeSaveDialog"
+            class="flex-1 py-2 rounded text-sm bg-gray-700 hover:bg-gray-600 text-gray-300 transition"
+          >
+            取消
+          </button>
+          <button
+            @click="confirmSavePreset"
+            class="flex-1 py-2 rounded text-sm bg-purple-600 hover:bg-purple-700 text-white transition"
+          >
+            保存
+          </button>
         </div>
       </div>
     </div>

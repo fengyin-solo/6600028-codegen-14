@@ -2,6 +2,28 @@ import { defineStore } from 'pinia'
 import { SPHEngine, DEFAULT_PARAMS, PRESETS } from '../utils/sph-engine'
 import type { SimParams, Preset, Particle } from '../types'
 
+const CUSTOM_PRESETS_KEY = 'sph_custom_presets'
+
+function loadCustomPresets(): Preset[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRESETS_KEY)
+    if (raw) {
+      return JSON.parse(raw)
+    }
+  } catch (e) {
+    console.error('Failed to load custom presets', e)
+  }
+  return []
+}
+
+function saveCustomPresetsToStorage(presets: Preset[]) {
+  try {
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets))
+  } catch (e) {
+    console.error('Failed to save custom presets', e)
+  }
+}
+
 export const useFluidStore = defineStore('fluid', {
   state: () => ({
     engine: null as SPHEngine | null,
@@ -15,6 +37,7 @@ export const useFluidStore = defineStore('fluid', {
     _lastTime: 0,
     _fpsAccum: 0,
     _fpsFrames: 0,
+    customPresets: loadCustomPresets() as Preset[],
   }),
   getters: {
     particleArray: (state) => state.engine?.particles ?? [],
@@ -26,6 +49,9 @@ export const useFluidStore = defineStore('fluid', {
     maxVelocity: (state) => {
       if (!state.engine || state.engine.particles.length === 0) return 0
       return Math.max(...state.engine.particles.map(p => Math.sqrt(p.vx * p.vx + p.vy * p.vy)))
+    },
+    allPresets: (state): Preset[] => {
+      return [...PRESETS, ...state.customPresets]
     },
   },
   actions: {
@@ -95,6 +121,41 @@ export const useFluidStore = defineStore('fluid', {
           this.engine['cellSize'] = value
         }
       }
+    },
+    saveCustomPreset(name: string, description: string): boolean {
+      const trimmedName = name.trim()
+      if (!trimmedName) return false
+
+      const presetName = `custom_${Date.now()}`
+      const newPreset: Preset = {
+        name: presetName,
+        label: trimmedName,
+        description: description.trim(),
+        params: { ...this.params },
+        particleCount: this.particleCount,
+        initialConfig: this.currentPreset.initialConfig,
+        isCustom: true,
+        createdAt: Date.now(),
+      }
+
+      this.customPresets.push(newPreset)
+      saveCustomPresetsToStorage(this.customPresets)
+      this.currentPreset = newPreset
+      return true
+    },
+    deleteCustomPreset(presetName: string) {
+      const index = this.customPresets.findIndex(p => p.name === presetName)
+      if (index !== -1) {
+        this.customPresets.splice(index, 1)
+        saveCustomPresetsToStorage(this.customPresets)
+        if (this.currentPreset.name === presetName) {
+          this.currentPreset = PRESETS[0]
+        }
+      }
+    },
+    presetNameExists(label: string): boolean {
+      const trimmed = label.trim().toLowerCase()
+      return this.allPresets.some(p => p.label.toLowerCase() === trimmed)
     },
   },
 })

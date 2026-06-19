@@ -28,4 +28,6 @@ export interface Preset {
   params: Partial<SimParams>;
   particleCount: number;
   initialConfig: 'dam' | 'drop' | 'fountain' | 'wave';
+  isCustom?: boolean;
+  createdAt?: number;
 }
